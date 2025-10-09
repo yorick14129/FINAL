@@ -1,0 +1,772 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>卯卯柚子 - 星夜躲避遊戲</title>
+<style>
+  :root{--canvas-size:500px}
+  html,body{height:100%;margin:0;font-family: Arial, Helvetica, sans-serif;background:#000;color:#fff}
+  #wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box}
+  #ui{width:100%;max-width:520px;position:relative}
+  /* canvas fixed internal resolution 500x500, CSS controls scaling */
+  canvas#game{width:100%;max-width:var(--canvas-size);height:auto;background:#001033;border-radius:8px;display:block;margin:0 auto;touch-action:none}
+  .centerCard{position:relative;background:rgba(0,0,0,0.6);padding:12px;border-radius:8px; width:100%; box-sizing:border-box;margin-top:12px}
+  button {padding:10px 14px;border-radius:8px;border:0;background:#ffd76b;color:#000;font-weight:700;cursor:pointer}
+  .small {padding:6px 10px;font-size:14px}
+  .hidden {display:none !important}
+  #startBtn{font-size:20px;padding:12px 20px}
+  .spritePreview{width:120px;height:120px;display:inline-block;background:#111;border-radius:8px;vertical-align:middle;object-fit:contain}
+  .selected{outline:4px solid #ffd76b}
+  #hud{display:flex;justify-content:space-between;align-items:center;color:#fff;padding:6px 2px;font-weight:600;margin-top:8px}
+  #controlsMobile{position: absolute; left:10px; bottom:10px; display:none; z-index:30}
+  .dpad{width:140px;height:140px;border-radius:12px;background:rgba(255,255,255,0.06);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:2px;padding:6px}
+  .dirBtn{opacity:0.9; background:rgba(0,0,0,0.25); border-radius:6px; display:flex;align-items:center;justify-content:center;color:#fff;user-select:none;font-weight:700}
+  .dirBlank{background:transparent}
+  #credits{position:fixed;right:10px;bottom:6px;color:#fff;font-size:12px;opacity:0.95;z-index:60}
+  /* responsive mobile controls */
+  @media (max-width:640px){
+    #controlsMobile{display:block}
+  }
+  /* intro/outro images fixed to 500x500 area inside UI */
+  .fadeImg{width:100%;max-width:500px;height:auto;object-fit:contain;opacity:0;transition:opacity 0.6s ease;border-radius:8px}
+  .fadeIn{opacity:1}
+  /* music start hint */
+  #musicHint{position:fixed;left:12px;top:12px;background:rgba(0,0,0,0.6);padding:8px;border-radius:8px;z-index:80}
+  #musicHint button{background:#8ff;font-weight:700}
+  /* overlay for start / charselect menus */
+  .menuOverlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;pointer-events:auto;z-index:40}
+  .menuCard{background:rgba(0,0,0,0.6);padding:12px;border-radius:8px;text-align:center;width:92%;max-width:480px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="ui">
+    <!-- Canvas (internal resolution 500x500) -->
+    <canvas id="game" width="500" height="500"></canvas>
+
+    <!-- mobile virtual controls -->
+    <div id="controlsMobile" aria-hidden="true">
+      <div class="dpad">
+        <div class="dirBlank"></div>
+        <div class="dirBtn" data-dir="up">▲</div>
+        <div class="dirBlank"></div>
+        <div class="dirBtn" data-dir="left">◀</div>
+        <div class="dirBtn" data-dir="down">▼</div>
+        <div class="dirBtn" data-dir="right">▶</div>
+        <div class="dirBlank"></div>
+        <div class="dirBtn" id="mobileAction">OK</div>
+        <div class="dirBlank"></div>
+      </div>
+    </div>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div id="score">Score: 0</div>
+      <div id="level">Level: 0/20</div>
+      <div id="lives">❤ x5</div>
+    </div>
+
+    <!-- Menu overlays (start -> intro -> char select handled by JS) -->
+    <div id="menuOverlay_start" class="menuOverlay">
+      <div class="menuCard">
+        <h2>卯卯柚子 - 星夜躲避遊戲</h2>
+        <img id="bgPreview" class="fadeImg" src="https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/B1.png" style="opacity:1">
+        <div style="margin-top:10px">
+          <button id="startBtn">START</button>
+        </div>
+        <div style="margin-top:8px;font-size:13px;color:#ddd">桌機可按 ENTER 啟動</div>
+      </div>
+    </div>
+
+    <div id="menuOverlay_intro" class="menuOverlay hidden" style="align-items:center">
+      <div class="menuCard" style="background:transparent;box-shadow:none">
+        <img id="introImg" class="fadeImg" src="">
+      </div>
+    </div>
+
+    <div id="menuOverlay_char" class="menuOverlay hidden">
+      <div class="menuCard">
+        <h3>選擇角色</h3>
+        <div style="display:flex;justify-content:center;gap:20px;align-items:center">
+          <div style="text-align:center">
+            <div>A1 花兔兔</div>
+            <img id="selA1" class="spritePreview" src="https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A1.png" alt="A1">
+            <div style="margin-top:6px"><button class="selectBtn" data-choice="A1">選擇</button></div>
+          </div>
+          <div style="text-align:center">
+            <div>A2 柚子兔兔</div>
+            <img id="selA2" class="spritePreview" src="https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A2.png" alt="A2">
+            <div style="margin-top:6px"><button class="selectBtn" data-choice="A2">選擇</button></div>
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <button id="okToStart" disabled>OK 進入遊戲</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- game over & victory overlays -->
+    <div id="menuOverlay_gameover" class="menuOverlay hidden">
+      <div class="menuCard">
+        <h3 id="gameOverTitle">你死了</h3>
+        <div id="finalScore">分數: 0</div>
+        <div style="margin-top:8px">
+          <button id="retryBtn">重新挑戰</button>
+          <button id="screenshotBtn">截圖並保存分數</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="menuOverlay_victory" class="menuOverlay hidden">
+      <div class="menuCard">
+        <h3>恭喜過關！</h3>
+        <div id="victoryScore">最終分數: 0</div>
+        <div style="margin-top:8px">
+          <button id="victoryReplay">重新挑戰</button>
+          <button id="victoryScreenshot">截圖並保存分數</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div id="credits">卯卯柚子遊戲製作團隊 ©</div>
+
+<!-- music hint for blocked autoplay -->
+<div id="musicHint" class="hidden" style="z-index:90">
+  <span style="margin-right:8px">🔊 音樂未啟動</span><button id="musicEnableBtn">啟動音樂</button>
+</div>
+
+<script>
+/* =========================
+   資源：使用 raw.githubusercontent 連結（你提供的 GitHub 檔案）
+   =========================*/
+const IMAGES = {
+  A1: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A1.png',
+  A2: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A2.png',
+  A3: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A3.png',
+  A4: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A4.png',
+  A5: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A5.png',
+  A6: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A6.png',
+  A7: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A7.png',
+  A8: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A8.png',
+  A9: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A9.png',
+  A10:'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A10.png',
+  A11:'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A11.png',
+  A12:'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/A12.png',
+  B1: 'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/B1.png',
+  '01':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/01.png',
+  '02':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/02.png',
+  '03':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/03.png',
+  '04':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/04.png',
+  '05':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/05.png',
+  '06':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/06.png',
+  '07':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/07.png',
+  '08':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/08.png',
+  '09':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/09.png',
+  '10':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/10.png',
+  '11':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/11.png',
+  '12':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/12.png',
+  '13':'https://raw.githubusercontent.com/yorick14129/AAA/d22bd4d4c460e7f55d4322d44581b738ce35aa68/13.png'
+};
+
+/* ========== 遊戲基本設定 (保留你規格) ========== */
+const CANVAS_SIZE = 500;
+const PLAYER_SIZE_PX = 16;
+const PLAYER_SPEED = 4;
+const MAX_LEVEL = 20;
+const LEVEL_DURATION = 18;
+const START_LIVES = 5;
+const MAX_LIVES = 10;
+const INVINCIBLE_MS = 2000;
+const STAR_COUNT = 120;
+
+/* DOM */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const menuStart = document.getElementById('menuOverlay_start');
+const menuIntro = document.getElementById('menuOverlay_intro');
+const menuChar = document.getElementById('menuOverlay_char');
+const menuGameOver = document.getElementById('menuOverlay_gameover');
+const menuVictory = document.getElementById('menuOverlay_victory');
+const startBtn = document.getElementById('startBtn');
+const introImg = document.getElementById('introImg');
+const okToStart = document.getElementById('okToStart');
+const selectBtns = document.querySelectorAll('.selectBtn');
+const musicHint = document.getElementById('musicHint');
+const musicEnableBtn = document.getElementById('musicEnableBtn');
+
+/* UI HUD */
+const hudScore = document.getElementById('score');
+const hudLevel = document.getElementById('level');
+const hudLives = document.getElementById('lives');
+const retryBtn = document.getElementById('retryBtn');
+const screenshotBtn = document.getElementById('screenshotBtn');
+const victoryReplay = document.getElementById('victoryReplay');
+const victoryScreenshot = document.getElementById('victoryScreenshot');
+const finalScoreText = document.getElementById('finalScore');
+const victoryScoreText = document.getElementById('victoryScore');
+
+/* game state */
+let images = {};
+let chosen = null;
+let player = { x: CANVAS_SIZE/4, y: CANVAS_SIZE/2, w: PLAYER_SIZE_PX, h: PLAYER_SIZE_PX, speed: PLAYER_SPEED, sprite:null, altSprite:null };
+let gameState = 'menu';
+let level = 0, levelTimer = 0, lives = START_LIVES, score = 0, invincibleUntil = 0;
+let objects = [];        // contains heal + hazards
+let stars = [];
+let lastTime = 0;
+let mobileDir = {up:false,down:false,left:false,right:false};
+let keys = {};
+let altTimeout = null;
+let lastHealSpawnAt = 0;
+let skewersThisLevel = 0; // tracks how many skewers have been spawned this level
+
+/* Audio (synth background music using WebAudio) */
+/* ===== 我把原本的音樂實作改成以下：內建 WebAudio 日系輕快旋律（離線） ===== */
+let audioCtx = null;
+let musicMasterGain = null;
+let musicMelodyTimer = null;
+let musicArpTimer = null;
+let musicRunning = false;
+let bassOsc = null;
+
+/* 建立 AudioContext 與主輸出 */
+function createAudioIfNeeded(){
+  if(audioCtx) return;
+  try{
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    musicMasterGain = audioCtx.createGain();
+    musicMasterGain.gain.value = 0.14; // volume
+    musicMasterGain.connect(audioCtx.destination);
+  }catch(e){
+    console.warn('無法建立 AudioContext', e);
+    audioCtx = null;
+  }
+}
+
+/* 單音 note 播放器（帶簡單 ADSR）*/
+function playSynthNote(freq, dur, type='sine', gainVal=0.12){
+  if(!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type;
+  o.frequency.value = freq;
+  g.gain.value = 0.0001;
+  o.connect(g); g.connect(musicMasterGain);
+  const attack = 0.01;
+  const release = Math.max(0.02, dur - attack - 0.01);
+  g.gain.linearRampToValueAtTime(gainVal, now + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + attack + release);
+  o.start(now);
+  o.stop(now + dur + 0.02);
+}
+
+/* percussion click (短促鋸齒/方波當節拍) */
+function playPercussiveClick(){
+  if(!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = 'square';
+  o.frequency.value = 800;
+  g.gain.value = 0.0001;
+  o.connect(g); g.connect(musicMasterGain);
+  g.gain.linearRampToValueAtTime(0.06, now + 0.001);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.08);
+  o.start(now);
+  o.stop(now + 0.09);
+}
+
+/* 啟動日系輕快循環 BGM */
+function startMusic(){
+  if(musicRunning) return;
+  createAudioIfNeeded();
+  if(!audioCtx) return;
+  // resume if suspended
+  if(audioCtx.state === 'suspended'){
+    audioCtx.resume();
+  }
+
+  // 低頻持續 bass（柔和）
+  bassOsc = audioCtx.createOscillator();
+  const bassGain = audioCtx.createGain();
+  bassOsc.type = 'sine';
+  bassOsc.frequency.value = 130.81; // C3 基礎
+  bassGain.gain.value = 0.03;
+  bassOsc.connect(bassGain); bassGain.connect(musicMasterGain);
+  bassOsc.start();
+
+  // 主旋律（較有日系小遊戲感的旋律片段）
+  const melody = [
+    {f:523.25,d:0.28}, // C5
+    {f:587.33,d:0.28}, // D5
+    {f:659.25,d:0.28}, // E5
+    {f:698.46,d:0.28}, // F5
+    {f:783.99,d:0.28}, // G5
+    {f:659.25,d:0.28}, // E5
+    {f:698.46,d:0.28}, // F5
+    {f:880.00,d:0.28}  // A5
+  ];
+  let midx = 0;
+  // 每 280ms 播一個音 (中速、輕快)
+  musicMelodyTimer = setInterval(()=> {
+    const n = melody[midx % melody.length];
+    // 交替用 triangle / sine 產生可愛感
+    playSynthNote(n.f, n.d, (midx%3===0)?'triangle':'sine', 0.12);
+    // 有節拍感時加擊鼓聲
+    if(midx % 2 === 0) playPercussiveClick();
+    midx++;
+  }, 280);
+
+  // 簡單 arpeggio (和弦感)
+  const arpChords = [
+    [523.25, 659.25, 784.00], // C major-ish
+    [587.33, 739.99, 880.00], // D etc.
+    [659.25, 783.99, 987.77],
+    [523.25, 698.46, 880.00]
+  ];
+  let aidx = 0;
+  musicArpTimer = setInterval(()=>{
+    const chord = arpChords[aidx % arpChords.length];
+    // 以短音依序演奏，營造華彩
+    playSynthNote(chord[0], 0.12, 'sine', 0.055);
+    setTimeout(()=> playSynthNote(chord[1], 0.12, 'sine', 0.045), 60);
+    setTimeout(()=> playSynthNote(chord[2], 0.12, 'sine', 0.035), 120);
+    aidx++;
+  }, 560); // 與 melody 有節奏對位
+
+  musicRunning = true;
+  musicHint.classList.add('hidden');
+}
+
+/* 停止音樂並清理 */
+function stopMusic(){
+  if(!musicRunning) return;
+  if(musicMelodyTimer){ clearInterval(musicMelodyTimer); musicMelodyTimer = null; }
+  if(musicArpTimer){ clearInterval(musicArpTimer); musicArpTimer = null; }
+  try{
+    if(bassOsc){ bassOsc.stop(); bassOsc.disconnect(); bassOsc = null; }
+    if(musicMasterGain){
+      const now = audioCtx.currentTime;
+      musicMasterGain.gain.cancelScheduledValues(now);
+      musicMasterGain.gain.setValueAtTime(musicMasterGain.gain.value, now);
+      musicMasterGain.gain.linearRampToValueAtTime(0, now + 0.2);
+    }
+  }catch(e){}
+  musicRunning = false;
+}
+
+/* try start music; show hint if blocked */
+function tryStartMusic(){
+  createAudioIfNeeded();
+  if(!audioCtx){
+    musicHint.classList.remove('hidden');
+    return;
+  }
+  audioCtx.resume().then(()=>{
+    startMusic();
+    musicHint.classList.add('hidden');
+  }).catch((err)=>{
+    console.warn('音樂無法啟動', err);
+    musicHint.classList.remove('hidden');
+  });
+}
+
+musicEnableBtn?.addEventListener('click', ()=>{ tryStartMusic(); });
+
+/* start/stop bgm compatibility wrappers (used elsewhere) */
+function startBGM(){ tryStartMusic(); }
+function stopBGM(){ stopMusic(); }
+
+/* preload all images */
+function preloadAll(cb){
+  const keys = Object.keys(IMAGES);
+  let loaded = 0;
+  keys.forEach(k=>{
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.src = IMAGES[k];
+    img.onload = ()=>{ images[k]=img; loaded++; if(loaded===keys.length) cb(); };
+    img.onerror = ()=>{ console.warn('載入失敗', IMAGES[k]); images[k]=null; loaded++; if(loaded===keys.length) cb(); };
+  });
+}
+
+/* stars */
+function genStars(){ stars=[]; for(let i=0;i<STAR_COUNT;i++){ const r=Math.random(); stars.push({ x:Math.random()*CANVAS_SIZE, y:Math.random()*CANVAS_SIZE, size:(Math.random()*1.6 + (r>0.98?2.2:0.2)), alpha:Math.random()*0.9+0.1, hue: Math.random()>0.9?60:210 }); } }
+
+/* draw background */
+function drawBackground(){
+  const g = ctx.createLinearGradient(0,0,0,CANVAS_SIZE); g.addColorStop(0,'#001022'); g.addColorStop(1,'#00182e'); ctx.fillStyle=g; ctx.fillRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
+  stars.forEach(s=>{ ctx.globalAlpha=s.alpha; ctx.beginPath(); ctx.fillStyle = s.hue===60? '#ffd' : '#fff'; ctx.arc(s.x,s.y,s.size,0,Math.PI*2); ctx.fill(); });
+  ctx.globalAlpha = 1;
+}
+
+/* intro/outro frames */
+const introFrames = ['01','02','03','04','05','06','07','08','09'];
+const outroFrames = ['10','11','12','13'];
+
+function showMenuStart(){ gameState='menu'; menuStart.classList.remove('hidden'); menuIntro.classList.add('hidden'); menuChar.classList.add('hidden'); menuGameOver.classList.add('hidden'); menuVictory.classList.add('hidden'); }
+
+function playIntro(cb){
+  menuStart.classList.add('hidden');
+  menuIntro.classList.remove('hidden');
+  let idx=0;
+  function next(){
+    if(idx>=introFrames.length){ menuIntro.classList.add('hidden'); cb(); return; }
+    const id = introFrames[idx];
+    introImg.src = IMAGES[id];
+    introImg.classList.remove('fadeIn');
+    void introImg.offsetWidth;
+    setTimeout(()=>introImg.classList.add('fadeIn'),50);
+    idx++;
+    setTimeout(next,1500);
+  }
+  next();
+}
+
+/* play outro */
+function playOutro(cb){
+  menuIntro.classList.remove('hidden');
+  let idx=0;
+  function next(){
+    if(idx>=outroFrames.length){ menuIntro.classList.add('hidden'); cb(); return; }
+    const id = outroFrames[idx];
+    introImg.src = IMAGES[id];
+    introImg.classList.remove('fadeIn');
+    void introImg.offsetWidth;
+    setTimeout(()=>introImg.classList.add('fadeIn'),50);
+    idx++;
+    setTimeout(next,1500);
+  }
+  next();
+}
+
+/* menu events */
+startBtn.addEventListener('click', ()=>{
+  // Start is user gesture -> safe to start audio
+  tryStartMusic();         // synth-based bgm
+  playIntro(()=>{ menuChar.classList.remove('hidden'); });
+});
+
+/* ENTER to start from menu */
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Enter' && gameState==='menu'){ startBtn.click(); }
+});
+
+/* select buttons */
+selectBtns.forEach(b=>{
+  b.addEventListener('click', ()=>{
+    chosen = b.dataset.choice;
+    okToStart.disabled = false;
+    document.getElementById('selA1').classList.toggle('selected', chosen==='A1');
+    document.getElementById('selA2').classList.toggle('selected', chosen==='A2');
+  });
+});
+
+/* OK start game */
+okToStart.addEventListener('click', ()=>{
+  if(!chosen) return;
+  if(chosen==='A1'){ player.sprite = images['A3']; player.altSprite = images['A6']; }
+  else { player.sprite = images['A4']; player.altSprite = images['A5']; }
+  player.w = PLAYER_SIZE_PX; player.h = PLAYER_SIZE_PX;
+  menuChar.classList.add('hidden');
+  startGame();
+});
+
+/* collision SFX fallback (WebAudio beep) */
+let collisionAudio = null;
+(function initCollisionSFX(){
+  try{
+    const aCtx = new (window.AudioContext || window.webkitAudioContext)();
+    collisionAudio = {
+      play: ()=> {
+        const o = aCtx.createOscillator();
+        const g = aCtx.createGain();
+        o.type='sawtooth';
+        o.frequency.setValueAtTime(900, aCtx.currentTime);
+        g.gain.setValueAtTime(0.0001, aCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.2, aCtx.currentTime + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.00001, aCtx.currentTime + 0.18);
+        o.connect(g); g.connect(aCtx.destination);
+        o.start();
+        o.stop(aCtx.currentTime + 0.2);
+      }
+    };
+  }catch(e){ collisionAudio = { play: ()=>{} }; }
+})();
+
+/* virtual mobile controls */
+document.querySelectorAll('.dirBtn').forEach(b=>{
+  b.addEventListener('touchstart', (e)=>{ const d=b.dataset.dir; if(d) mobileDir[d]=true; e.preventDefault(); });
+  b.addEventListener('touchend', (e)=>{ const d=b.dataset.dir; if(d) mobileDir[d]=false; e.preventDefault(); });
+  b.addEventListener('mousedown', (e)=>{ const d=b.dataset.dir; if(d) mobileDir[d]=true; });
+  b.addEventListener('mouseup', (e)=>{ const d=b.dataset.dir; if(d) mobileDir[d]=false; });
+});
+
+/* keyboard controls */
+document.addEventListener('keydown', (e)=>{ keys[e.key.toLowerCase()] = true; });
+document.addEventListener('keyup', (e)=>{ keys[e.key.toLowerCase()] = false; });
+
+/* density helpers (as you specified) */
+function getDensityForLevel(l){
+  if(l<=5) return 20 + (l-1)*5;
+  if(l<=10) return 40 + (l-6)*3;
+  if(l<=15) return 70 + (l-11)*2;
+  return 70 + (l-16)*2;
+}
+function allowedTypesForLevel(l){
+  if(l<=5) return ['red','green'];
+  if(l<=10) return ['red','green','white'];
+  if(l<=15) return ['red','green','white','yuzu'];
+  return ['red','green','white','yuzu','skewer'];
+}
+
+/* item definitions */
+const ITEM_TYPES = {
+  red:   {img:'A7', size:16, baseSpeed:4, harmful:true},
+  green: {img:'A8', size:20, baseSpeed:3, harmful:true},
+  white: {img:'A9', size:24, baseSpeed:2, harmful:true},
+  yuzu:  {img:'A10',size:30, baseSpeed:1, harmful:true},
+  skewer:{img:'A11',size:20, baseSpeed:1, harmful:true, skewer:true},
+  heal:  {img:'A12',size:26, baseSpeed:0.5, harmful:false, heal:true}
+};
+
+/* spawn objects
+   改動點：
+   - heal 不計入 density（heal 單獨 spawn）
+   - skewer 僅在 16-20 關可出現，且每個關只能生成最多 3 個（由 skewersThisLevel 控制）
+*/
+function spawnObjectsForLevel(l){
+  const density = getDensityForLevel(l);
+  // count non-heal objects currently on screen
+  let nonHeal = objects.filter(o => o.type !== 'heal');
+  let skewerCount = nonHeal.filter(o => o.type === 'skewer').length;
+
+  // get allowed types for this level, but enforce skewer rules
+  let allowed = allowedTypesForLevel(l).slice();
+
+  // Only allow skewer when in levels 16..20 AND we haven't yet spawned 3 this level
+  if(!(l >= 16 && l <= 20) || skewersThisLevel >= 3){
+    allowed = allowed.filter(t => t !== 'skewer');
+  }
+
+  while(nonHeal.length < density){
+    const t = allowed[Math.floor(Math.random()*allowed.length)];
+    const def = ITEM_TYPES[t];
+    // fallback if def missing
+    if(!def) break;
+    // enforce extra skewer cap (choose another type if would exceed)
+    if(t === 'skewer' && skewersThisLevel >= 3){
+      // filter and retry: remove skewer from allowed, if nothing left break
+      allowed = allowed.filter(tt => tt !== 'skewer');
+      if(allowed.length === 0) break;
+      continue;
+    }
+
+    const y = Math.random()*(CANVAS_SIZE-40)+20;
+    const x = CANVAS_SIZE + Math.random()*120;
+    const obj = { id: Date.now()+Math.random(), type: t, x, x0:x, y, size: def.size, baseSpeed:def.baseSpeed, speed: def.baseSpeed*(0.6+Math.random()*0.8), rot: Math.random()*Math.PI*2, rotSpeed:(Math.random()*0.06-0.03), phase: Math.random()*Math.PI*2, birth: performance.now() };
+    if(def.skewer){ obj.tracking = true; skewersThisLevel++; } // increment per-level skewer counter
+    objects.push(obj);
+    nonHeal.push(obj);
+  }
+}
+
+/* heal spawn: 修改後每 10 秒檢查中心是否有 heal，若沒有就生成（固定在畫面中央）
+   - lastHealSpawnAt 初始為 0，當到達間隔就在中心 push 一個 heal 並更新 lastHealSpawnAt
+   - heal 不會自動隨關卡刪除（game 其他處僅在重置非 heal 時會保留 heal）
+*/
+function maybeSpawnHeal(globalTime){
+  const interval = 10000; // 10 秒
+  if(globalTime - lastHealSpawnAt > interval || lastHealSpawnAt === 0){
+    // 如果畫面中央附近沒有 heal，就 spawn 一個（固定中央）
+    const cx = CANVAS_SIZE/2;
+    const cy = CANVAS_SIZE/2;
+    const centerExists = objects.some(o => o.type==='heal' && Math.abs(o.x - cx) < 6 && Math.abs(o.y - cy) < 6);
+    if(!centerExists){
+      objects.push({ id:'heal_'+Date.now(), type:'heal', x: cx, y: cy, size: ITEM_TYPES['heal'].size, speed:0.8, rot:0, rotSpeed:0.01, phase:0 });
+    }
+    lastHealSpawnAt = globalTime;
+  }
+}
+
+/* game loop */
+function loop(ts){
+  const dt = Math.min(40, ts - lastTime);
+  lastTime = ts;
+  update(dt);
+  render();
+  if(gameState==='playing') requestAnimationFrame(loop);
+}
+
+/* update */
+function update(dt){
+  // movement
+  let vx=0, vy=0;
+  if(keys['arrowup']||keys['w']||mobileDir.up) vy -= player.speed;
+  if(keys['arrowdown']||keys['s']||mobileDir.down) vy += player.speed;
+  if(keys['arrowleft']||keys['a']||mobileDir.left) vx -= player.speed;
+  if(keys['arrowright']||keys['d']||mobileDir.right) vx += player.speed;
+  if(vx!==0||vy!==0){ const len = Math.sqrt(vx*vx+vy*vy); vx = vx/len * player.speed; vy = vy/len * player.speed; }
+  player.x += vx; player.y += vy;
+  player.x = Math.max(8, Math.min(CANVAS_SIZE-8, player.x));
+  player.y = Math.max(8, Math.min(CANVAS_SIZE-8, player.y));
+
+  // timers
+  levelTimer += dt/1000;
+  if(levelTimer >= LEVEL_DURATION){
+    score = Math.min(2000, score + 100);
+    if(level >= MAX_LEVEL){
+      gameState='endwin'; stopMusic(); hudUpdate(); showVictory(); return;
+    } else {
+      level++;
+      levelTimer = 0;
+      // 當關卡切換時，不要移除 heal，僅移除非 heal 的物件
+      objects = objects.filter(o => o.type === 'heal');
+      // reset skewers counter for the new level
+      skewersThisLevel = 0;
+    }
+  }
+
+  spawnObjectsForLevel(level);
+  maybeSpawnHeal(performance.now());
+
+  // object movement
+  objects.forEach(o=>{
+    o.phase += 0.01 * o.speed;
+    const curve = Math.sin((o.x + o.phase*30)/40) * (8 + o.size*0.15);
+    if(o.type === 'skewer'){
+      if(o.tracking && player.x <= o.x){
+        const dx = player.x - o.x; const dy = player.y - o.y; const dist = Math.sqrt(dx*dx+dy*dy)||1;
+        const tSpeed = Math.min(2 + o.baseSpeed, 2 + dist*0.02);
+        o.x += dx/dist * tSpeed * 0.8;
+        o.y += dy/dist * tSpeed * 0.8 + curve*0.02;
+      } else {
+        o.x -= (0.6 + o.baseSpeed*0.6); o.y += curve*0.02; o.tracking = false;
+      }
+    } else {
+      o.x -= (0.6 + o.speed*0.3);
+      o.y += curve*0.02;
+    }
+    o.rot += o.rotSpeed;
+  });
+  // keep objects that are within reasonable bounds (heals also removed if x < -80 to avoid infinite memory usage if many spawn and go far left)
+  objects = objects.filter(o=> o.x > -120);
+
+  // collisions
+  const now = performance.now();
+  objects.forEach((o, idx)=>{
+    const dx = o.x - player.x;
+    const dy = o.y - player.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    const collRadius = (o.size/2) + (PLAYER_SIZE_PX/2);
+    if(dist < collRadius){
+      if(o.type === 'heal'){
+        lives = Math.min(MAX_LIVES, lives + 1);
+        objects[idx] = null; // remove picked heal (只有被吃到才消失)
+        if(collisionAudio) collisionAudio.play();
+      } else {
+        if(now < invincibleUntil){
+          // ignore
+        } else {
+          lives = Math.max(0, lives - 1);
+          invincibleUntil = now + INVINCIBLE_MS;
+          flashPlayerAltFor(INVINCIBLE_MS);
+          if(collisionAudio) collisionAudio.play();
+          objects[idx] = null;
+          if(lives<=0){ gameOver(); }
+        }
+      }
+    }
+  });
+  objects = objects.filter(o=> o !== null);
+
+  hudUpdate();
+}
+
+/* flash alt sprite */
+function flashPlayerAltFor(ms){
+  const prev = player.sprite;
+  player.sprite = player.altSprite || prev;
+  clearTimeout(altTimeout);
+  altTimeout = setTimeout(()=>{ player.sprite = prev; }, ms);
+}
+
+/* HUD update */
+function hudUpdate(){ hudScore.textContent = 'Score: ' + score; hudLevel.textContent = 'Level: ' + level + '/' + MAX_LEVEL; hudLives.textContent = '❤ x' + lives; }
+
+/* start game */
+function startGame(){
+  gameState='playing';
+  level=1; levelTimer=0; lives=START_LIVES; score=0; invincibleUntil=0;
+  objects=[]; // keep cleared at start (no leftover), heals will spawn from maybeSpawnHeal
+  skewersThisLevel = 0;
+  player.x=CANVAS_SIZE/4; player.y=CANVAS_SIZE/2;
+  hudUpdate(); genStars(); // start music already triggered by startBtn gesture likely
+  lastTime = performance.now();
+  lastHealSpawnAt = performance.now(); // start heal timer from now (會在 10s 後產生第一個)
+  requestAnimationFrame(loop);
+}
+
+/* game over */
+function gameOver(){ gameState='dead'; stopBGM(); menuGameOver.classList.remove('hidden'); finalScoreText.textContent = '分數: ' + score; }
+
+/* victory */
+function showVictory(){ playOutro(()=>{ menuVictory.classList.remove('hidden'); victoryScoreText.textContent = '最終分數: ' + score; }); }
+
+/* render */
+function render(){
+  ctx.clearRect(0,0,CANVAS_SIZE,CANVAS_SIZE);
+  drawBackground();
+
+  // draw objects
+  objects.forEach(o=>{
+    ctx.save(); ctx.translate(o.x,o.y); ctx.rotate(o.rot);
+    const def = ITEM_TYPES[o.type]; const imgKey = def?def.img:null;
+    if(imgKey && images[imgKey]){ const img = images[imgKey]; const drawSize = o.size; ctx.drawImage(img, -drawSize/2, -drawSize/2, drawSize, drawSize);
+    } else { ctx.beginPath(); ctx.fillStyle = o.type==='heal'? '#ffd86b' : '#fff'; ctx.arc(0,0,o.size/2,0,Math.PI*2); ctx.fill(); }
+    ctx.restore();
+  });
+
+  // player
+  ctx.save(); ctx.translate(player.x, player.y);
+  if(performance.now() < invincibleUntil && Math.floor(performance.now()/120)%2===0) ctx.globalAlpha = 0.5;
+  if(player.sprite) ctx.drawImage(player.sprite, -player.w/2, -player.h/2, player.w, player.h); else { ctx.fillStyle='#fff'; ctx.fillRect(-player.w/2,-player.h/2,player.w,player.h); }
+  ctx.restore();
+
+  // progress bar
+  const progress = levelTimer / LEVEL_DURATION;
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(10, CANVAS_SIZE-18, CANVAS_SIZE-20, 8);
+  ctx.fillStyle = '#ffd76b'; ctx.fillRect(10, CANVAS_SIZE-18, (CANVAS_SIZE-20)*Math.max(0,Math.min(1,progress)), 8);
+}
+
+/* screenshot */
+function takeScreenshotAndSave(){
+  const link = document.createElement('a'); link.download = 'mm_yuzu_score_' + score + '.png'; link.href = canvas.toDataURL('image/png'); link.click();
+}
+
+/* retry/victory handlers */
+retryBtn.addEventListener('click', ()=>{ menuGameOver.classList.add('hidden'); startGame(); });
+victoryReplay?.addEventListener('click', ()=>{ menuVictory.classList.add('hidden'); startGame(); });
+screenshotBtn.addEventListener('click', takeScreenshotAndSave);
+victoryScreenshot?.addEventListener('click', takeScreenshotAndSave);
+
+/* preload then init UI */
+preloadAll(()=>{
+  // images loaded (or marked null on error)
+  // show start menu
+  showMenuStart();
+  // try to autoplay bgm once (may be blocked)
+  tryStartMusic();
+  // ensure start button is clickable
+  startBtn.disabled = false;
+});
+
+window.addEventListener('resize', ()=>{ /* CSS scales canvas; no changes required */ });
+</script>
+</body>
+</html>
